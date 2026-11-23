@@ -5,11 +5,54 @@ from django.conf import settings
 from django.contrib import messages
 import os
 import time
+import unicodedata
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
 
 USER_ID = 'user1'
+
+# Atividades que representam o trancamento total de um período
+TRANCAMENTO_TOTAL = 'Trancamento Total'
+TRANCAMENTO_TOTAL_ESPECIAL = 'Trancamento Total PERÍODO ESPECIAL'
+ATIVIDADES_TRANCAMENTO_TOTAL = {TRANCAMENTO_TOTAL, TRANCAMENTO_TOTAL_ESPECIAL}
+
+# Critérios de ordenação dos alunos na visualização: (valor, rótulo)
+ORDENACOES = [
+    ('matricula', 'Número da matrícula'),
+    ('nome', 'Nome (ordem alfabética)'),
+    ('periodos', 'Períodos integralizados (decrescente)'),
+]
+ORDENACAO_PADRAO = 'matricula'
+
+
+def contar_periodos_integralizados(df_historico):
+    """
+    Quantidade de períodos cursados por matrícula (Series indexada por 'MATR ALUNO').
+
+    Não entram na conta os períodos de trancamento total (regular ou de período
+    especial) nem os registros de 'Curso de Férias', que não são períodos regulares.
+    """
+    regulares = df_historico[
+        (df_historico['PERIODO'] != 'Curso de Férias')
+        & df_historico['ANO'].astype(str).str.isnumeric()
+    ]
+    tem_trancamento = regulares['NOME ATIV CURRIC'].isin(ATIVIDADES_TRANCAMENTO_TOTAL)
+    # Um período é de trancamento se qualquer um dos seus registros for um trancamento total
+    periodo_trancado = tem_trancamento.groupby(
+        [regulares['MATR ALUNO'], regulares['ANO'], regulares['PERIODO']]
+    ).any()
+    return (~periodo_trancado).groupby(level='MATR ALUNO').sum()
+
+
+def chave_alfabetica(texto):
+    """Chave para ordenação alfabética ignorando acentos e maiúsculas/minúsculas."""
+    texto = '' if pd.isna(texto) else str(texto)
+    sem_acentos = ''.join(
+        c for c in unicodedata.normalize('NFKD', texto) if not unicodedata.combining(c)
+    )
+    return sem_acentos.casefold()
+
 
 def prazos_de_integralizacao(request):
 
@@ -23,19 +66,27 @@ def prazos_de_integralizacao(request):
     if not request.GET:
         return redirect(f"{reverse('prazos_de_integralizacao')}?ativos=ativos")
 
-    filtro_prazo = request.GET.get('prazo_a_partir', '')
-    historico_regular = df_historico[df_historico['PERIODO'].astype(str).str[0].isin(['1', '2']) & df_historico['ANO'].astype(str).str.isnumeric()]
-    historico_regular_int = historico_regular['ANO'].astype(int) * 10 + historico_regular['PERIODO'].astype(str).str[0].astype(int)
-    prazos_unicos = sorted(historico_regular_int.unique())
-    prazos_options = [
-        {'value': f'{p // 10}/{p % 10}', 'label': f'{p // 10}/{p % 10}°. semestre', 'selected': f'{p // 10}/{p % 10}' == filtro_prazo}
-        for p in prazos_unicos
+    # Períodos integralizados: períodos cursados pelo aluno, sem contar os trancamentos totais.
+    # O filtro mostra os alunos que já cursaram essa quantidade de períodos ou mais.
+    periodos_integralizados = contar_periodos_integralizados(df_historico)
+    maximo_integralizados = int(periodos_integralizados.max()) if not periodos_integralizados.empty else 0
+    filtro_integralizados = request.GET.get('periodos_integralizados', '')
+    periodos_integralizados_options = [
+        {'value': str(n), 'label': f'{n} ou mais', 'selected': str(n) == filtro_integralizados}
+        for n in range(1, maximo_integralizados + 1)
     ]
-    if filtro_prazo in [opcao['value'] for opcao in prazos_options]:
-        prazo_int = int(filtro_prazo.replace('/', ''))
-        ultimo_periodo = historico_regular_int.groupby(historico_regular['MATR ALUNO']).max()
-        matr_no_prazo = ultimo_periodo[ultimo_periodo >= prazo_int].index
-        df_historico = df_historico[df_historico['MATR ALUNO'].isin(matr_no_prazo)]
+    if filtro_integralizados in [opcao['value'] for opcao in periodos_integralizados_options]:
+        matr_com_periodos = periodos_integralizados[periodos_integralizados >= int(filtro_integralizados)].index
+        df_historico = df_historico[df_historico['MATR ALUNO'].isin(matr_com_periodos)]
+
+    # Critério de ordenação dos alunos
+    ordenar_por = request.GET.get('ordenar_por', ORDENACAO_PADRAO)
+    if ordenar_por not in dict(ORDENACOES):
+        ordenar_por = ORDENACAO_PADRAO
+    ordenacao_options = [
+        {'value': valor, 'label': rotulo, 'selected': valor == ordenar_por}
+        for valor, rotulo in ORDENACOES
+    ]
 
     filtro_ativos = request.GET.get('ativos', 'todos')
     if filtro_ativos == 'ativos':
@@ -234,6 +285,19 @@ def prazos_de_integralizacao(request):
 
     n_periodos = sum([bloco[1] for bloco in blocos])
     matriculas = list(matriz_geral.keys())
+
+    # Ordenação dos alunos (o primeiro da lista aparece no topo do gráfico).
+    # Em caso de empate, desempata pela matrícula.
+    nome_por_matr = {}
+    for aluno in alunos_dict.values():
+        nome_por_matr.setdefault(aluno['MATR ALUNO'], aluno['NOME PESSOA'])
+    if ordenar_por == 'nome':
+        matriculas.sort(key=lambda m: (chave_alfabetica(nome_por_matr.get(m, '')), m))
+    elif ordenar_por == 'periodos':
+        matriculas.sort(key=lambda m: (-periodos_integralizados.get(m, 0), m))
+    else:  # 'matricula'
+        matriculas.sort()
+
     matriz_integralizacao = []
     tooltips_integralizacao = []
 
@@ -284,7 +348,7 @@ def prazos_de_integralizacao(request):
                 tooltip = "<br>".join(disciplinas_tooltip)
             # Trancamento total (regular)
             nomes_ativ = [disc['nome'] for disc in todas_disciplinas]
-            if "Trancamento Total" in nomes_ativ:
+            if TRANCAMENTO_TOTAL in nomes_ativ:
                 if regulares_tranc_count < [b[1] for b in blocos if b[0] == 'Trancamentos Totais (regulares)'][0]:
                     linha[regulares_tranc_idx + regulares_tranc_count] = formatar_periodo(ano, per)
                     linha_tooltip[regulares_tranc_idx + regulares_tranc_count] = tooltip
@@ -294,7 +358,7 @@ def prazos_de_integralizacao(request):
                     excedentes_tooltip.append(tooltip)
                 continue
             # Trancamento total (especial)
-            if "Trancamento Total PERÍODO ESPECIAL" in nomes_ativ:
+            if TRANCAMENTO_TOTAL_ESPECIAL in nomes_ativ:
                 if especiais_tranc_count < [b[1] for b in blocos if b[0] == 'Trancamentos Totais (especiais)'][0]:
                     linha[especiais_tranc_idx + especiais_tranc_count] = formatar_periodo(ano, per)
                     linha_tooltip[especiais_tranc_idx + especiais_tranc_count] = tooltip
@@ -337,10 +401,7 @@ def prazos_de_integralizacao(request):
         colunas += [""] * (tam - 1) + [nome]
         cores += [cor] * tam
 
-    nomes = [
-        next((alunos_dict[idx]['NOME PESSOA'] for idx in alunos_dict if alunos_dict[idx]['MATR ALUNO'] == matr), '')
-        for matr in matriculas
-    ]
+    nomes = [nome_por_matr.get(matr, '') for matr in matriculas]
 
     fig = go.Figure(data=go.Heatmap(
         z=[[i for i in range(n_periodos)] for _ in range(len(matriculas))],
@@ -384,7 +445,8 @@ def prazos_de_integralizacao(request):
         yaxis=dict(
             automargin=True,
             tickfont=dict(size=16),
-            range=[-0.5, linhas_visiveis - 0.5],
+            # Range invertido: o 1º aluno da ordenação fica no topo e a lista "desce"
+            range=[linhas_visiveis - 0.5, -0.5],
         ),
         autosize=False,
         width=2300,
@@ -401,5 +463,6 @@ def prazos_de_integralizacao(request):
         'plot_div': plot_div,
         'filtros_options': filtros_options,
         'periodos_options': periodos_options,
-        'prazos_options': prazos_options,
+        'periodos_integralizados_options': periodos_integralizados_options,
+        'ordenacao_options': ordenacao_options,
     })

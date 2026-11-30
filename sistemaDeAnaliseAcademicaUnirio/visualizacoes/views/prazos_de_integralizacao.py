@@ -17,6 +17,10 @@ TRANCAMENTO_TOTAL = 'Trancamento Total'
 TRANCAMENTO_TOTAL_ESPECIAL = 'Trancamento Total PERÍODO ESPECIAL'
 ATIVIDADES_TRANCAMENTO_TOTAL = {TRANCAMENTO_TOTAL, TRANCAMENTO_TOTAL_ESPECIAL}
 
+# Períodos excepcionais (intervalo inclusivo): não contam como períodos integralizados
+PERIODO_EXCEPCIONAL_INICIO = (2020, '1')
+PERIODO_EXCEPCIONAL_FIM = (2022, '2')
+
 # Critérios de ordenação dos alunos na visualização: (valor, rótulo)
 ORDENACOES = [
     ('matricula', 'Número da matrícula'),
@@ -26,17 +30,31 @@ ORDENACOES = [
 ORDENACAO_PADRAO = 'matricula'
 
 
+def periodo_tuple_to_int(ano, periodo):
+    return int(ano) * 10 + int(str(periodo)[0])
+
+
 def contar_periodos_integralizados(df_historico):
     """
     Quantidade de períodos cursados por matrícula (Series indexada por 'MATR ALUNO').
 
     Não entram na conta os períodos de trancamento total (regular ou de período
-    especial) nem os registros de 'Curso de Férias', que não são períodos regulares.
+    especial), os períodos excepcionais (PERIODO_EXCEPCIONAL_INICIO a
+    PERIODO_EXCEPCIONAL_FIM) nem os registros de 'Curso de Férias', que não são
+    períodos regulares.
     """
     regulares = df_historico[
         (df_historico['PERIODO'] != 'Curso de Férias')
         & df_historico['ANO'].astype(str).str.isnumeric()
     ]
+    periodo_int = (
+        regulares['ANO'].astype(int) * 10
+        + regulares['PERIODO'].astype(str).str[0].astype(int)
+    )
+    regulares = regulares[~periodo_int.between(
+        periodo_tuple_to_int(*PERIODO_EXCEPCIONAL_INICIO),
+        periodo_tuple_to_int(*PERIODO_EXCEPCIONAL_FIM),
+    )]
     tem_trancamento = regulares['NOME ATIV CURRIC'].isin(ATIVIDADES_TRANCAMENTO_TOTAL)
     # Um período é de trancamento se qualquer um dos seus registros for um trancamento total
     periodo_trancado = tem_trancamento.groupby(
@@ -66,18 +84,16 @@ def prazos_de_integralizacao(request):
     if not request.GET:
         return redirect(f"{reverse('prazos_de_integralizacao')}?ativos=ativos")
 
-    # Períodos integralizados: períodos cursados pelo aluno, sem contar os trancamentos totais.
-    # O filtro mostra os alunos que já cursaram essa quantidade de períodos ou mais.
+    # Períodos integralizados: períodos cursados pelo aluno, sem contar os trancamentos totais
+    # nem os períodos excepcionais.
+    # O filtro mostra os alunos que já cursaram a quantidade digitada de períodos ou mais.
     periodos_integralizados = contar_periodos_integralizados(df_historico)
-    maximo_integralizados = int(periodos_integralizados.max()) if not periodos_integralizados.empty else 0
-    filtro_integralizados = request.GET.get('periodos_integralizados', '')
-    periodos_integralizados_options = [
-        {'value': str(n), 'label': f'{n} ou mais', 'selected': str(n) == filtro_integralizados}
-        for n in range(1, maximo_integralizados + 1)
-    ]
-    if filtro_integralizados in [opcao['value'] for opcao in periodos_integralizados_options]:
+    filtro_integralizados = request.GET.get('periodos_integralizados', '').strip()
+    if filtro_integralizados.isdigit() and int(filtro_integralizados) > 0:
         matr_com_periodos = periodos_integralizados[periodos_integralizados >= int(filtro_integralizados)].index
         df_historico = df_historico[df_historico['MATR ALUNO'].isin(matr_com_periodos)]
+    else:
+        filtro_integralizados = ''
 
     # Critério de ordenação dos alunos
     ordenar_por = request.GET.get('ordenar_por', ORDENACAO_PADRAO)
@@ -302,12 +318,8 @@ def prazos_de_integralizacao(request):
     tooltips_integralizacao = []
 
     # Definição dos períodos excepcionais
-    periodo_excepcional_inicio = (2020, '1')
-    periodo_excepcional_fim = (2022, '2')
-    def periodo_tuple_to_int(ano, periodo):
-        return int(ano) * 10 + int(str(periodo)[0])
-    periodo_excepcional_inicio_int = periodo_tuple_to_int(*periodo_excepcional_inicio)
-    periodo_excepcional_fim_int = periodo_tuple_to_int(*periodo_excepcional_fim)
+    periodo_excepcional_inicio_int = periodo_tuple_to_int(*PERIODO_EXCEPCIONAL_INICIO)
+    periodo_excepcional_fim_int = periodo_tuple_to_int(*PERIODO_EXCEPCIONAL_FIM)
 
     n_excepcionais = [b[1] for b in blocos if b[0] == 'Períodos Excepcionais'][0]
     idx_excepcionais = sum([b[1] for b in blocos if blocos.index(b) < [i for i, bl in enumerate(blocos) if bl[0] == 'Períodos Excepcionais'][0]])
@@ -448,14 +460,13 @@ def prazos_de_integralizacao(request):
             # Range invertido: o 1º aluno da ordenação fica no topo e a lista "desce"
             range=[linhas_visiveis - 0.5, -0.5],
         ),
-        autosize=False,
-        width=2300,
+        autosize=True,
         height=850,
         margin=dict(l=10, r=10, t=60, b=10),
         dragmode="pan"
     )
 
-    plot_div = fig.to_html(full_html=False)
+    plot_div = fig.to_html(full_html=False, config={'responsive': True})
     filtros_options = [
         {'name': 'ativos', 'label': 'Alunos ativos', 'selected': filtro_ativos == 'ativos'},
     ]
@@ -463,6 +474,6 @@ def prazos_de_integralizacao(request):
         'plot_div': plot_div,
         'filtros_options': filtros_options,
         'periodos_options': periodos_options,
-        'periodos_integralizados_options': periodos_integralizados_options,
+        'filtro_integralizados': filtro_integralizados,
         'ordenacao_options': ordenacao_options,
     })

@@ -11,16 +11,11 @@
             allowClear: true,
             width: '100%'
         });
-        $('#periodos_integralizados').select2({
-            placeholder: "Períodos integralizados",
-            allowClear: true,
-            width: '100%'
-        });
         $('#ordenar_por').select2({
             minimumResultsForSearch: Infinity,
             width: '100%'
         });
-        $('#filtros-form select, #filtros-form input[type="checkbox"]').on('change', function() {
+        $('#filtros-form select, #filtros-form input[type="checkbox"], #filtros-form input[type="number"]').on('change', function() {
             $('#filtros-form').submit();
         });
     });
@@ -95,6 +90,19 @@
         transition: border 0.2s;
         min-width: 120px;
     }
+    .filtro-item input[type="number"] {
+        width: 100%;
+        height: 28px;
+        box-sizing: border-box;
+        font-size: 1rem;
+        border-radius: 4px;
+        border: 1px solid #aaa;
+        padding: 0 0.6em;
+        background: #fff;
+        color: #003366;
+        outline: none;
+        transition: border 0.2s;
+    }
     .filtro-item.inline input[type="checkbox"] {
         min-width: unset;
         width: 18px;
@@ -104,7 +112,7 @@
     .filtro-item.inline {
         gap: 0.5em;
     }
-    .filtro-item select:focus, .filtro-item input[type="checkbox"]:focus {
+    .filtro-item select:focus, .filtro-item input[type="checkbox"]:focus, .filtro-item input[type="number"]:focus {
         border: 1.5px solid #2356a8;
     }
     @media (max-width: 700px) {
@@ -123,12 +131,22 @@
             padding-top: 8px;
         }
     }
-    .grafico-wrapper {
-        width: 100%;
-        display: flex;
-        justify-content: center;
-        margin-top: 2em;
-    }
+body {
+    overflow-x: clip;
+}
+.grafico-wrapper {
+    box-sizing: border-box;
+    width: 100vw;
+    margin-left: calc(50% - 50vw);
+    margin-top: 2em;
+    padding: 0 1rem;
+    overflow: auto;
+    max-height: 85vh;
+}
+
+.grafico-wrapper .plotly-graph-div {
+    min-width: 2000px;
+}
 </style>
 {% endblock %}
 {% block content %}
@@ -156,12 +174,9 @@
                     </div>
                     <div class="filtro-item">
                         <label for="periodos_integralizados">Períodos integralizados:</label>
-                        <select name="periodos_integralizados" id="periodos_integralizados">
-                            <option value="">Todos</option>
-                            {% for opcao in periodos_integralizados_options %}
-                                <option value="{{ opcao.value }}" {% if opcao.selected %}selected{% endif %}>{{ opcao.label }}</option>
-                            {% endfor %}
-                        </select>
+                        <input type="number" name="periodos_integralizados" id="periodos_integralizados"
+                               min="1" step="1" inputmode="numeric" placeholder="Mínimo (ex.: 10)"
+                               value="{{ filtro_integralizados }}">
                     </div>
                     <div class="filtro-item filtro-ordenacao">
                         <label for="ordenar_por">Ordenar por:</label>

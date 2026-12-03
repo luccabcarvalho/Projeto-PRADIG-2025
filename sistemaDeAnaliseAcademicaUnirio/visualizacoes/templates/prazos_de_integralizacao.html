@@ -145,7 +145,7 @@ body {
 }
 
 .grafico-wrapper .plotly-graph-div {
-    min-width: 2000px;
+    min-width: var(--largura-minima, 2000px);
 }
 </style>
 {% endblock %}
@@ -191,7 +191,7 @@ body {
         </form>
     </div>
 </div>
-<div class="grafico-wrapper">
+<div class="grafico-wrapper" style="--largura-minima: {{ largura_minima_css }};">    
     {{ plot_div|safe }}
 </div>
 {% endblock %}

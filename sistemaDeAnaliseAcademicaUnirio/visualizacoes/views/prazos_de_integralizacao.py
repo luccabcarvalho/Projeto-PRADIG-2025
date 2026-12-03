@@ -28,6 +28,9 @@ ORDENACOES = [
     ('periodos', 'Períodos integralizados (decrescente)'),
 ]
 ORDENACAO_PADRAO = 'matricula'
+LARGURA_MIN_COLUNA = 56
+LARGURA_POR_CARACTERE_ROTULO = 10  # estimativa para os nomes do eixo Y (fonte 16)
+MARGEM_DIREITA = 10
 
 
 def periodo_tuple_to_int(ano, periodo):
@@ -35,14 +38,6 @@ def periodo_tuple_to_int(ano, periodo):
 
 
 def contar_periodos_integralizados(df_historico):
-    """
-    Quantidade de períodos cursados por matrícula (Series indexada por 'MATR ALUNO').
-
-    Não entram na conta os períodos de trancamento total (regular ou de período
-    especial), os períodos excepcionais (PERIODO_EXCEPCIONAL_INICIO a
-    PERIODO_EXCEPCIONAL_FIM) nem os registros de 'Curso de Férias', que não são
-    períodos regulares.
-    """
     regulares = df_historico[
         (df_historico['PERIODO'] != 'Curso de Férias')
         & df_historico['ANO'].astype(str).str.isnumeric()
@@ -64,7 +59,6 @@ def contar_periodos_integralizados(df_historico):
 
 
 def chave_alfabetica(texto):
-    """Chave para ordenação alfabética ignorando acentos e maiúsculas/minúsculas."""
     texto = '' if pd.isna(texto) else str(texto)
     sem_acentos = ''.join(
         c for c in unicodedata.normalize('NFKD', texto) if not unicodedata.combining(c)
@@ -80,12 +74,9 @@ def prazos_de_integralizacao(request):
     df_alunos = pd.read_csv(alunos_path)
     df_historico = pd.read_csv(historico_path)
 
-    # --- Filtros ---
     if not request.GET:
         return redirect(f"{reverse('prazos_de_integralizacao')}?ativos=ativos")
 
-    # Períodos integralizados: períodos cursados pelo aluno, sem contar os trancamentos totais
-    # nem os períodos excepcionais.
     # O filtro mostra os alunos que já cursaram a quantidade digitada de períodos ou mais.
     periodos_integralizados = contar_periodos_integralizados(df_historico)
     filtro_integralizados = request.GET.get('periodos_integralizados', '').strip()
@@ -414,6 +405,11 @@ def prazos_de_integralizacao(request):
         cores += [cor] * tam
 
     nomes = [nome_por_matr.get(matr, '') for matr in matriculas]
+    rotulos_y = [f"{matr} - {nome}" for matr, nome in zip(matriculas, nomes)]
+
+    # Largura mínima = espaço para os nomes (eixo Y) + espaço garantido por coluna
+    largura_rotulos = max((len(r) for r in rotulos_y), default=0) * LARGURA_POR_CARACTERE_ROTULO
+    largura_minima = largura_rotulos + n_periodos * LARGURA_MIN_COLUNA + MARGEM_DIREITA
 
     fig = go.Figure(data=go.Heatmap(
         z=[[i for i in range(n_periodos)] for _ in range(len(matriculas))],
@@ -476,4 +472,5 @@ def prazos_de_integralizacao(request):
         'periodos_options': periodos_options,
         'filtro_integralizados': filtro_integralizados,
         'ordenacao_options': ordenacao_options,
+        'largura_minima_css': f'{largura_minima}px',
     })

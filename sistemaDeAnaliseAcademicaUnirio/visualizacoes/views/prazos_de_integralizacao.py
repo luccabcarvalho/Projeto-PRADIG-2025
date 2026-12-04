@@ -28,9 +28,12 @@ ORDENACOES = [
     ('periodos', 'Períodos integralizados (decrescente)'),
 ]
 ORDENACAO_PADRAO = 'matricula'
-LARGURA_MIN_COLUNA = 56
-LARGURA_POR_CARACTERE_ROTULO = 10  # estimativa para os nomes do eixo Y (fonte 16)
-MARGEM_DIREITA = 10
+
+# Dimensões do heatmap (px). O gráfico não tem rótulos próprios: os nomes dos alunos e os
+# rótulos das colunas são HTML (fixos ao rolar) e se alinham ao gráfico por estas medidas.
+LARGURA_MIN_COLUNA = 52   # espaço mínimo por coluna: cabe "22/1º" (~38px na fonte 15) com folga
+ALTURA_LINHA = 36         # altura de cada aluno, no gráfico e na coluna de nomes
+ALTURA_CABECALHO = 150    # altura da faixa fixa com os rótulos inclinados das colunas
 
 
 def periodo_tuple_to_int(ano, periodo):
@@ -405,16 +408,26 @@ def prazos_de_integralizacao(request):
         cores += [cor] * tam
 
     nomes = [nome_por_matr.get(matr, '') for matr in matriculas]
-    rotulos_y = [f"{matr} - {nome}" for matr, nome in zip(matriculas, nomes)]
 
-    # Largura mínima = espaço para os nomes (eixo Y) + espaço garantido por coluna
-    largura_rotulos = max((len(r) for r in rotulos_y), default=0) * LARGURA_POR_CARACTERE_ROTULO
-    largura_minima = largura_rotulos + n_periodos * LARGURA_MIN_COLUNA + MARGEM_DIREITA
+    # Rótulos das linhas (nomes dos alunos): viram HTML fixo à esquerda, não vão no gráfico.
+    rotulos_linhas = [f"{matr} - {nome}" for matr, nome in zip(matriculas, nomes)]
+    n_linhas = max(len(matriculas), 1)  # evita gráfico de altura 0 quando o filtro não retorna alunos
+
+    # Rótulos das colunas: um por bloco, ancorado no centro da última coluna do bloco
+    # (posição em % da largura do gráfico, já como texto para não sofrer formatação de localidade).
+    rotulos_colunas = []
+    ultima_coluna = -1
+    for nome, tam, _ in blocos:
+        ultima_coluna += tam
+        rotulos_colunas.append({
+            'texto': nome,
+            'esquerda': f"{(ultima_coluna + 0.5) / n_periodos * 100:.4f}%",
+        })
 
     fig = go.Figure(data=go.Heatmap(
         z=[[i for i in range(n_periodos)] for _ in range(len(matriculas))],
         x=[f'{colunas[i]} {i+1}' for i in range(n_periodos)],
-        y=[f"{matriculas[i]} - {nomes[i]}" for i in range(len(matriculas))],
+        y=rotulos_linhas,
         text=matriz_integralizacao,
         hovertext=tooltips_integralizacao,
         hoverinfo='text',
@@ -437,32 +450,25 @@ def prazos_de_integralizacao(request):
         textfont=dict(size=15, color='black'),
     )
 
-    linhas_visiveis = 20
-
+    # Sem eixos nem margens: a área do gráfico ocupa a div inteira, então cada linha tem
+    # exatamente ALTURA_LINHA px e cada coluna 1/n_periodos da largura. É isso que alinha
+    # os rótulos em HTML. A rolagem vertical é a do quadro (roda do mouse), não o "pan".
     fig.update_layout(
         font=dict(size=18),
-        xaxis=dict(
-            tickmode='array',
-            tickvals=list(range(n_periodos)),
-            ticktext=[f'{colunas[i]}' for i in range(n_periodos)],
-            tickangle=20,
-            side='top',
-            tickfont=dict(size=18),
-            fixedrange=True
-        ),
+        xaxis=dict(visible=False, fixedrange=True),
         yaxis=dict(
-            automargin=True,
-            tickfont=dict(size=16),
-            # Range invertido: o 1º aluno da ordenação fica no topo e a lista "desce"
-            range=[linhas_visiveis - 0.5, -0.5],
+            visible=False,
+            fixedrange=True,
+            # Range invertido: o 1º aluno da ordenação fica no topo
+            range=[n_linhas - 0.5, -0.5],
         ),
         autosize=True,
-        height=850,
-        margin=dict(l=10, r=10, t=60, b=10),
-        dragmode="pan"
+        height=n_linhas * ALTURA_LINHA,
+        margin=dict(l=0, r=0, t=0, b=0, pad=0),
+        dragmode=False
     )
 
-    plot_div = fig.to_html(full_html=False, config={'responsive': True})
+    plot_div = fig.to_html(full_html=False, config={'responsive': True, 'displayModeBar': False})
     filtros_options = [
         {'name': 'ativos', 'label': 'Alunos ativos', 'selected': filtro_ativos == 'ativos'},
     ]
@@ -472,5 +478,9 @@ def prazos_de_integralizacao(request):
         'periodos_options': periodos_options,
         'filtro_integralizados': filtro_integralizados,
         'ordenacao_options': ordenacao_options,
-        'largura_minima_css': f'{largura_minima}px',
+        'rotulos_linhas': rotulos_linhas,
+        'rotulos_colunas': rotulos_colunas,
+        'altura_linha_css': f'{ALTURA_LINHA}px',
+        'altura_cabecalho_css': f'{ALTURA_CABECALHO}px',
+        'largura_min_plot_css': f'{n_periodos * LARGURA_MIN_COLUNA}px',
     })

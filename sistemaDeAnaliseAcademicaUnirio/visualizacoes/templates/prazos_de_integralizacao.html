@@ -134,18 +134,78 @@
 body {
     overflow-x: clip;
 }
+
+/* Quadro rolável. Os nomes dos alunos (esquerda) e os rótulos das colunas (topo) são HTML
+   com position: sticky: ficam fixos enquanto o gráfico rola para os lados e para baixo.
+   As medidas (--altura-linha, --altura-cabecalho, --largura-min-plot) vêm da view. */
 .grafico-wrapper {
     box-sizing: border-box;
     width: 100vw;
     margin-left: calc(50% - 50vw);
     margin-top: 2em;
-    padding: 0 1rem;
     overflow: auto;
     max-height: 85vh;
+    background: #fff;
+}
+.hm-grade {
+    display: flex;
+    width: max-content;
+    min-width: 100%;
 }
 
-.grafico-wrapper .plotly-graph-div {
-    min-width: var(--largura-minima, 2000px);
+/* Coluna dos nomes: fixa à esquerda; a largura é a do maior nome (o navegador mede). */
+.hm-rotulos {
+    flex: none;
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    padding-left: 1rem;
+    background: #fff;
+}
+.hm-canto {                 /* espaço do cabeçalho, acima dos nomes */
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    height: var(--altura-cabecalho);
+    background: #fff;
+}
+.hm-rotulo-linha {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    box-sizing: border-box;
+    height: var(--altura-linha);
+    padding-right: 10px;
+    white-space: nowrap;
+    font: 16px "Open Sans", verdana, arial, sans-serif;
+    color: #2a3f5f;
+}
+
+/* Coluna do gráfico: nunca fica mais estreita que (nº de colunas x largura mínima da coluna) */
+.hm-direita {
+    flex: 1 1 0;
+    min-width: var(--largura-min-plot);
+}
+.hm-direita .plotly-graph-div {
+    width: 0 !important;    /* o tamanho vem da coluna, não do conteúdo do Plotly */
+    min-width: 100%;
+}
+.hm-cabecalho {             /* rótulos das colunas: fixos no topo */
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    height: var(--altura-cabecalho);
+    background: #fff;
+}
+.hm-rotulo-coluna {
+    position: absolute;
+    right: calc(100% - var(--esquerda));   /* termina no centro da última coluna do bloco */
+    bottom: 6px;
+    transform-origin: 100% 100%;
+    transform: rotate(20deg);
+    white-space: nowrap;
+    font: 18px "Open Sans", verdana, arial, sans-serif;
+    color: #2a3f5f;
 }
 </style>
 {% endblock %}
@@ -191,7 +251,19 @@ body {
         </form>
     </div>
 </div>
-<div class="grafico-wrapper" style="--largura-minima: {{ largura_minima_css }};">    
-    {{ plot_div|safe }}
+<div class="grafico-wrapper"
+     style="--altura-linha: {{ altura_linha_css }}; --altura-cabecalho: {{ altura_cabecalho_css }}; --largura-min-plot: {{ largura_min_plot_css }};">
+    <div class="hm-grade">
+        <div class="hm-rotulos">
+            <div class="hm-canto"></div>
+            {% for rotulo in rotulos_linhas %}<div class="hm-rotulo-linha">{{ rotulo }}</div>{% endfor %}
+        </div>
+        <div class="hm-direita">
+            <div class="hm-cabecalho">
+                {% for rotulo in rotulos_colunas %}<span class="hm-rotulo-coluna" style="--esquerda: {{ rotulo.esquerda }};">{{ rotulo.texto }}</span>{% endfor %}
+            </div>
+            {{ plot_div|safe }}
+        </div>
+    </div>
 </div>
 {% endblock %}

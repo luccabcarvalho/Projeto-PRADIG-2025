@@ -10,9 +10,11 @@ def progressao_individual(request):
     USER_DIR = os.path.join(settings.MEDIA_ROOT, USER_ID)
     alunos_path = os.path.join(USER_DIR, 'alunosPorCurso.csv')
     historico_path = os.path.join(USER_DIR, 'historicoEscolar.csv')
+    curriculos_path = os.path.join(USER_DIR, 'curriculos-bsi.csv')
 
     df_historico = pd.read_csv(historico_path)
     df_alunos = pd.read_csv(alunos_path)
+    df_curriculos = pd.read_csv(curriculos_path, sep=';')
 
     df_historico['PERIODO_NUM'] = df_historico['PERIODO'].str.extract(r'(\d)')[0].astype(float)
     df_historico = df_historico.sort_values(['MATR ALUNO', 'COD ATIV CURRIC', 'ANO', 'PERIODO_NUM'])
@@ -97,11 +99,13 @@ def progressao_individual(request):
     )
 
     barras = []
+    base_eixo = 0
     for status, cor in status_reprovados.items():
         dados_status = dados_aluno[dados_aluno['STATUS'] == status]
         if dados_status.empty:
             continue
         y = dados_status.groupby('ANO_PERIODO')['CARGA'].sum().reindex(periodos, fill_value=0)
+        base_eixo = min(base_eixo, (carga_aprovada_acumulada - y).min())
         hover = dados_status.groupby('ANO_PERIODO').apply(
             lambda grupo: "<br>".join(
                 f"{linha['DISCIPLINA']}<br>Status: {linha['STATUS']}" for _, linha in grupo.iterrows()
@@ -154,15 +158,18 @@ def progressao_individual(request):
             'mensagem': mensagem,
         })
 
-    carga_referencia = 3240
-    linha_referencia = go.Scatter(
-        x=periodos,
-        y=[carga_referencia] * len(periodos),
-        mode='lines',
-        name='C.H. Total',
-        line=dict(color='rgba(100,100,100,0.3)')
-    )
-    barras.append(linha_referencia)
+    num_versao = dados_aluno.sort_values(['ANO', 'PERIODO_NUM'])['NUM VERSAO'].iloc[-1]
+    carga_curriculo = df_curriculos.loc[df_curriculos['NUM VERSAO'] == num_versao, 'CH TOTAL CURSO'].dropna()
+    carga_referencia = int(carga_curriculo.iloc[0]) if not carga_curriculo.empty else None
+    if carga_referencia is not None:
+        linha_referencia = go.Scatter(
+            x=periodos,
+            y=[carga_referencia] * len(periodos),
+            mode='lines',
+            name='C.H. Total',
+            line=dict(color='rgba(100,100,100,0.3)')
+        )
+        barras.append(linha_referencia)
 
     fig = go.Figure(barras)
     fig.update_layout(
@@ -175,6 +182,9 @@ def progressao_individual(request):
         height=800,
         width=1800
     )
+    if carga_referencia is not None:
+        topo_eixo = max(carga_referencia, base_aprovada.max())
+        fig.update_yaxes(range=[base_eixo, topo_eixo])
 
     alunos_options = [
         {'id': str(matr_aluno), 'label': f"{matr_aluno} - {nome_pessoa}"}

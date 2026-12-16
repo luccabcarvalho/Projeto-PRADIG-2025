@@ -1,0 +1,595 @@
+{% extends "base_samg.html" %}
+{% block title %}Progresso Acadêmico{% endblock %}
+{% block extra_head %}
+<style>
+    .progresso-page {
+        padding: 2rem 0 3rem;
+    }
+    .hero-card {
+        background: linear-gradient(135deg, #2356a8 0%, #3a7bd5 100%);
+        color: #fff;
+        border-radius: 20px;
+        box-shadow: 0 12px 30px rgba(35, 86, 168, 0.18);
+    }
+    html.dark-theme .hero-card {
+        background: linear-gradient(135deg, #1b3c6f 0%, #2a5bb8 100%);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+    }
+    .hero-title {
+        font-size: 2rem;
+        font-weight: 800;
+        margin-bottom: .25rem;
+    }
+    .hero-subtitle {
+        opacity: .9;
+    }
+    .summary-card {
+        border: 0;
+        border-radius: 18px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+        height: 100%;
+    }
+    html.dark-theme .summary-card {
+        background: var(--bg-secondary) !important;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+    }
+    .summary-value {
+        font-size: 2rem;
+        font-weight: 800;
+        line-height: 1;
+    }
+    html.dark-theme .summary-card .summary-value {
+        color: #f8fafc !important;
+    }
+    html.dark-theme .summary-card .summary-value.text-success {
+        color: #34d399 !important;
+    }
+    html.dark-theme .summary-card .summary-value.text-warning {
+        color: #fbbf24 !important;
+    }
+    html.dark-theme .summary-card .summary-value:not(.text-success):not(.text-warning) {
+        color: #f8fafc !important;
+    }
+    .summary-subvalue {
+        font-size: .92rem;
+        color: var(--text-secondary);
+        margin-top: .25rem;
+    }
+    .summary-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .5rem;
+        margin-top: .85rem;
+    }
+    .summary-badge {
+        font-size: .85rem;
+        font-weight: 600;
+        color: var(--text-secondary);
+    }
+    .summary-progress-wrap {
+        margin-top: .85rem;
+    }
+    .summary-progress {
+        height: 10px;
+        border-radius: 999px;
+        background: var(--bg-tertiary);
+        overflow: hidden;
+    }
+    html.dark-theme .summary-progress {
+        background: #11182a;
+    }
+    .summary-progress .progress-bar {
+        border-radius: 999px;
+    }
+    .period-card {
+        border: 0;
+        border-radius: 18px;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.06);
+        overflow: hidden;
+        height: 100%;
+    }
+    html.dark-theme .period-card {
+        background: var(--bg-secondary) !important;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+    }
+    .period-header {
+        background: #2356a8;
+        color: #fff;
+        padding: 1rem 1.25rem;
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        align-items: center;
+    }
+    .period-header h2 {
+        font-size: 1.2rem;
+        font-weight: 700;
+        margin: 0;
+    }
+    .period-header small {
+        opacity: .9;
+    }
+    .period-percent {
+        width: 58px;
+        height: 58px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, .16);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 800;
+        font-size: 1rem;
+        flex-shrink: 0;
+    }
+    .period-toggle {
+        color: #ffffff !important;
+        border-color: rgba(255, 255, 255, 0.55) !important;
+        background: rgba(255, 255, 255, 0.08);
+        font-weight: 600;
+        border-radius: 8px;
+        padding: 0.3rem 0.75rem;
+    }
+    .period-toggle:hover,
+    .period-toggle:focus,
+    .period-toggle:active,
+    .period-toggle[aria-expanded="true"] {
+        background: #ffffff !important;
+        color: #2356a8 !important;
+        border-color: #ffffff !important;
+    }
+    html.dark-theme .period-toggle {
+        color: #f8fafc !important;
+        border-color: rgba(255, 255, 255, 0.45) !important;
+        background: rgba(255, 255, 255, 0.08);
+    }
+    html.dark-theme .period-toggle:hover,
+    html.dark-theme .period-toggle:focus,
+    html.dark-theme .period-toggle:active,
+    html.dark-theme .period-toggle[aria-expanded="true"] {
+        background: rgba(255, 255, 255, 0.22) !important;
+        color: #ffffff !important;
+        border-color: rgba(255, 255, 255, 0.85) !important;
+    }
+    .curriculo-alert {
+        border-radius: 16px;
+        background: var(--bg-secondary);
+        color: var(--text-primary);
+        border: 1px solid var(--border-color);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+    }
+    html.dark-theme .curriculo-alert {
+        background: var(--bg-secondary) !important;
+        color: var(--text-primary) !important;
+        border: 1px solid var(--border-color) !important;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35) !important;
+    }
+    .period-body {
+        padding: 1.25rem;
+        background: var(--bg-primary);
+        display: none; /* escondido por padrão (minimizado) */
+        transition: max-height 0.28s ease, opacity 0.22s ease;
+        overflow: hidden;
+    }
+    .period-card.expanded .period-body { display: block; }
+    html.dark-theme .period-body {
+        background: var(--bg-secondary);
+    }
+    .progress-track {
+        height: 10px;
+        border-radius: 999px;
+        background: var(--bg-tertiary);
+        overflow: hidden;
+        margin-bottom: 1rem;
+    }
+    
+    .progress-track > div {
+        height: 100%;
+        background: linear-gradient(90deg, #198754 0%, #28a745 100%);
+        border-radius: 999px;
+    }
+    .discipline-group {
+        margin-bottom: 1.25rem;
+    }
+    .discipline-group:last-child {
+        margin-bottom: 0;
+    }
+    .period-body {
+        background: var(--bg-primary);
+    }
+    .discipline-list {
+        display: flex;
+        flex-direction: column;
+        gap: .65rem;
+    }
+    .discipline-item {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        align-items: flex-start;
+        padding: .8rem .9rem;
+        border: 1px solid var(--border-color);
+        border-radius: 14px;
+        background: var(--bg-secondary);
+    }
+    .discipline-main {
+        min-width: 0;
+    }
+    .discipline-code {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: .2rem .6rem;
+        border-radius: 999px;
+        font-size: .78rem;
+        font-weight: 700;
+        margin-bottom: .35rem;
+        background: var(--bg-tertiary);
+        color: #2356a8;
+    }
+    html.dark-theme .discipline-code {
+        background: #151c2d;
+        color: #a7c7f4;
+    }
+    .discipline-name {
+        margin: 0;
+        font-weight: 600;
+        color: var(--text-primary);
+    }
+    .discipline-meta {
+        font-size: .85rem;
+        color: var(--text-secondary);
+        margin-top: .2rem;
+    }
+    .discipline-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .35rem;
+        margin-top: .45rem;
+    }
+    .status-badge {
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+    .section-title {
+        font-size: 1.05rem;
+        font-weight: 800;
+        color: var(--text-primary);
+        margin-bottom: .75rem;
+    }
+    .student-select {
+        min-width: 320px;
+    }
+    .filter-chips {
+        margin-top: 1rem;
+        padding-top: 1rem;
+        border-top: 1px solid rgba(255, 255, 255, 0.18);
+        display: flex;
+        flex-wrap: wrap;
+        gap: .6rem;
+        align-items: center;
+    }
+    .filter-chip-label {
+        color: rgba(255, 255, 255, 0.82);
+        font-weight: 700;
+        margin-right: .15rem;
+    }
+    html.dark-theme .filter-chips {
+        border-top-color: rgba(255, 255, 255, 0.08);
+    }
+    html.dark-theme .filter-chip-label {
+        color: var(--text-secondary);
+    }
+    html.dark-theme .filter-chip {
+        color: #e8eef7;
+        border-color: rgba(255, 255, 255, 0.2);
+    }
+    .filter-chip {
+        border-radius: 999px;
+        padding: .45rem .9rem;
+        font-weight: 700;
+        transition: all .2s ease;
+        user-select: none;
+    }
+    .btn-check:checked + .filter-chip,
+    .btn-check:checked + .filter-chip:hover,
+    .btn-check:checked + .filter-chip:focus {
+        background: #ffffff !important;
+        color: #2356a8 !important;
+        border-color: #ffffff !important;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+    }
+    html.dark-theme .btn-check:checked + .filter-chip,
+    html.dark-theme .btn-check:checked + .filter-chip:hover,
+    html.dark-theme .btn-check:checked + .filter-chip:focus,
+    html.dark-theme .btn-check:checked + .filter-chip:active {
+        background: #dbeafe !important;
+        color: #0f2942 !important;
+        border-color: #dbeafe !important;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28) !important;
+    }
+    @media (max-width: 767px) {
+        .hero-title {
+            font-size: 1.5rem;
+        }
+        .student-select {
+            min-width: 0;
+            width: 100%;
+        }
+        .period-header {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+    }
+</style>
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const select = document.getElementById('matr_aluno');
+        const pendentes = document.getElementById('apenas_pendentes');
+        const eletivas = document.getElementById('mostrar_eletivas');
+        const optativas = document.getElementById('mostrar_optativas');
+        const demais = document.getElementById('mostrar_demais');
+        const form = document.getElementById('filtros-form');
+        if (select) {
+            select.addEventListener('change', function () {
+                form.submit();
+            });
+        }
+        if (pendentes) {
+            pendentes.addEventListener('change', function () {
+                form.submit();
+            });
+        }
+        if (eletivas) {
+            eletivas.addEventListener('change', function () { form.submit(); });
+        }
+        if (optativas) {
+            optativas.addEventListener('change', function () { form.submit(); });
+        }
+        if (demais) {
+            demais.addEventListener('change', function () { form.submit(); });
+        }
+
+        document.querySelectorAll('.progress-track-fill, .summary-progress-fill').forEach(function (bar) {
+            const width = bar.getAttribute('data-width') || '0';
+            bar.style.width = width + '%';
+        });
+
+        // Períodos colapsáveis: botões que expandem/colapsam a .period-body
+        document.querySelectorAll('.period-toggle').forEach(function(btn){
+            btn.addEventListener('click', function(){
+                const card = btn.closest('.period-card');
+                if (!card) return;
+                const expanded = card.classList.toggle('expanded');
+                btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+                btn.textContent = expanded ? 'Ocultar' : 'Ver';
+            });
+        });
+
+    });
+</script>
+{% endblock %}
+{% block content %}
+<div class="progresso-page">
+    <div class="hero-card p-4 p-md-5 mb-4">
+        <div class="d-flex flex-column flex-lg-row justify-content-between gap-4 align-items-lg-center">
+            <div>
+                <div class="hero-title">Progresso Acadêmico</div>
+                <div class="hero-subtitle">Acompanhe a grade separada por período, com destaque para as disciplinas já concluídas.</div>
+                {% if aluno_nome %}
+                <div class="mt-2 fw-semibold">Aluno: {{ aluno_nome }}</div>
+                {% endif %}
+            </div>
+            <form method="get" id="filtros-form" class="d-flex flex-column align-items-start align-items-lg-end gap-2">
+                <label for="matr_aluno" class="form-label mb-0 text-white-50 fw-semibold">Selecionar aluno</label>
+                <select name="matr_aluno" id="matr_aluno" class="form-select student-select">
+                    {% for aluno in alunos_options %}
+                        <option value="{{ aluno.id }}" {% if selected_id == aluno.id %}selected{% endif %}>{{ aluno.label }}</option>
+                    {% endfor %}
+                </select>
+            </form>
+        </div>
+        <div class="filter-chips">
+            <span class="filter-chip-label">Filtros rápidos</span>
+
+            <input class="btn-check" type="checkbox" id="apenas_pendentes" name="apenas_pendentes" value="1" form="filtros-form" {% if apenas_pendentes %}checked{% endif %}>
+            <label class="btn btn-outline-light filter-chip" for="apenas_pendentes">Pendentes ({{ filter_counts.pendentes|default:0 }})</label>
+
+            <input class="btn-check" type="checkbox" id="mostrar_eletivas" name="mostrar_eletivas" value="1" form="filtros-form" {% if mostrar_eletivas %}checked{% endif %}>
+            <label class="btn btn-outline-light filter-chip" for="mostrar_eletivas">Eletivas ({{ filter_counts.eletivas|default:0 }})</label>
+
+            <input class="btn-check" type="checkbox" id="mostrar_optativas" name="mostrar_optativas" value="1" form="filtros-form" {% if mostrar_optativas %}checked{% endif %}>
+            <label class="btn btn-outline-light filter-chip" for="mostrar_optativas">Optativas ({{ filter_counts.optativas|default:0 }})</label>
+
+            <input class="btn-check" type="checkbox" id="mostrar_demais" name="mostrar_demais" value="1" form="filtros-form" {% if mostrar_demais %}checked{% endif %}>
+            <label class="btn btn-outline-light filter-chip" for="mostrar_demais">Outras ({{ filter_counts.demais|default:0 }})</label>
+        </div>
+        <div class="hero-disclaimer" role="note">
+            <i class="fas fa-exclamation-triangle hero-disclaimer-icon" aria-hidden="true"></i>
+            <div>
+                <strong>AVISO:</strong> este painel foi elaborado apenas com propósitos informacionais e não deve ser considerado como uma garantia de situação de integralização ou após a migração curricular. Leia os anexos do Projeto Pedagógico de Curso (PPC) e as comunicações oficiais da Coordenação para mais informações.
+            </div>
+        </div>
+    </div>
+
+    {% if message %}
+        <div class="alert alert-warning border-0 shadow-sm">{{ message }}</div>
+    {% else %}
+        <div class="row g-3 mb-4">
+            <div class="col-12 col-lg-4">
+                <div class="summary-card card p-3">
+                    <div class="text-muted small">Obrigatórias</div>
+                    <div class="summary-value text-success">{{ curriculoStats.obrigatorias_concluidas }} / {{ curriculoStats.obrigatorias_total }}</div>
+                    <div class="summary-subvalue">Concluídas</div>
+                    <div class="summary-progress-wrap">
+                        <div class="d-flex justify-content-between small text-muted mb-1">
+                            <span>Progresso das obrigatórias</span>
+                            <span>{{ curriculoStats.obrigatorias_percentual }}%</span>
+                        </div>
+                        <div class="summary-progress progress">
+                            <div
+                                class="progress-bar bg-success summary-progress-fill"
+                                role="progressbar"
+                                data-width="{{ curriculoStats.obrigatorias_percentual }}"
+                                aria-valuenow="{{ curriculoStats.obrigatorias_percentual }}"
+                                aria-valuemin="0"
+                                aria-valuemax="100"
+                            ></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-4">
+                <div class="summary-card card p-3">
+                    <div class="text-muted small">Obrigatórias</div>
+                    <div class="summary-value text-warning">{{ curriculoStats.obrigatorias_pendentes }}</div>
+                    <div class="summary-subvalue text-warning">Pendentes</div>
+                    <div class="summary-subvalue mt-2">Restam para concluir a grade obrigatória</div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-4">
+                <div class="summary-card card p-3">
+                    <div class="text-muted small">Carga Horária</div>
+                    <div class="summary-value">{{ curriculoStats.percentual|floatformat:1 }}%</div>
+                    <div class="summary-subvalue">Carga horária cursada</div>
+                    <div class="summary-subvalue mt-2">{{ curriculoStats.carga_horaria_cursada|floatformat:0 }}h / {{ curriculoStats.carga_horaria_total|floatformat:0 }}h</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-12 col-lg-4">
+                <div class="summary-card card p-3">
+                    <div class="text-muted small">Disciplinas na grade</div>
+                    <div class="summary-value">{{ curriculoStats.total }}</div>
+                    <div class="summary-badges">
+                        <span class="summary-badge">Obrigatórias: {{ curriculoStats.obrigatorias_total }}</span>
+                        <span class="summary-badge">Outras: {{ curriculoStats.outras_total }}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-4">
+                <div class="summary-card card p-3">
+                    <div class="text-muted small">Carga horária cursada</div>
+                    <div class="summary-value text-success">{{ curriculoStats.carga_horaria_cursada|floatformat:0 }}h</div>
+                    <div class="summary-subvalue">Carga horária cursada</div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-4">
+                <div class="summary-card card p-3">
+                    <div class="text-muted small">Carga horária pendente</div>
+                    <div class="summary-value text-warning">{{ curriculoStats.carga_horaria_pendente|floatformat:0 }}h</div>
+                    <div class="summary-subvalue">Ainda a cursar</div>
+                </div>
+            </div>
+        </div>
+
+        {% if curriculoVersion %}
+        <div class="alert alert-light curriculo-alert mb-4">
+            Currículo utilizado: <strong>{{ curriculoVersion }}</strong>
+        </div>
+        {% endif %}
+
+        <div class="row g-4">
+            {% for periodo in filteredCurriculoGrade %}
+            <div class="col-12 col-xl-6">
+                <div class="period-card {% if apenas_pendentes or mostrar_eletivas or mostrar_optativas or mostrar_demais %}expanded{% endif %}">
+                    <div class="period-header">
+                        <div>
+                            <h2>{{ periodo.periodo_label }}</h2>
+                            {% if apenas_pendentes %}
+                            <small>{{ periodo.pendentes }} disciplina{% if periodo.pendentes != 1 %}s{% endif %} pendente{% if periodo.pendentes != 1 %}s{% endif %} ({{ periodo.concluidas }}/{{ periodo.total_tipos }} concluídas no período)</small>
+                            <div class="small mt-1">{{ periodo.carga_horaria_pendente }}h pendentes</div>
+                            {% else %}
+                            <small>{{ periodo.concluidas }}/{{ periodo.total }} disciplinas concluídas</small>
+                            <div class="small mt-1">{{ periodo.carga_horaria_concluida }}h / {{ periodo.carga_horaria_total }}h</div>
+                            {% endif %}
+                        </div>
+                        <div style="display:flex;gap:1rem;align-items:center;">
+                            <div class="period-percent">{{ periodo.percentual }}%</div>
+                            <button type="button" class="btn btn-sm btn-outline-light period-toggle" aria-expanded="{% if apenas_pendentes or mostrar_eletivas or mostrar_optativas or mostrar_demais %}true{% else %}false{% endif %}">{% if apenas_pendentes or mostrar_eletivas or mostrar_optativas or mostrar_demais %}Ocultar{% else %}Ver{% endif %}</button>
+                        </div>
+                    </div>
+                    <div class="period-body">
+                        <div class="progress-track">
+                            <div class="progress-track-fill" data-width="{{ periodo.percentual }}"></div>
+                        </div>
+
+                        {% if not apenas_pendentes %}
+                        <div class="discipline-group">
+                            <div class="section-title">Disciplinas concluídas</div>
+                            {% if periodo.disciplinas_concluidas %}
+                                <div class="discipline-list">
+                                    {% for disc in periodo.disciplinas_concluidas %}
+                                    <div class="discipline-item {% if disc.eletiva %}eletiva{% elif disc.optativa %}optativa{% elif disc.demais %}demais{% endif %}">
+                                        <div class="discipline-main">
+                                            <div class="discipline-code">{{ disc.sigla }}</div>
+                                            <p class="discipline-name">{{ disc.nome }}</p>
+                                            {% if disc.carga_horaria_label or not disc.obrigatoria %}
+                                            <div class="discipline-badges">
+                                                {% if disc.carga_horaria_label %}
+                                                <span class="badge bg-light text-dark border">{{ disc.carga_horaria_label }}</span>
+                                                {% endif %}
+                                                {% if not disc.obrigatoria and disc.tipo_disciplina %}
+                                                <span class="badge badge-soft border">{{ disc.tipo_disciplina }}</span>
+                                                {% endif %}
+                                            </div>
+                                            {% endif %}
+                                            {% if disc.periodo_real %}
+                                            <div class="discipline-meta">Lançada em {{ disc.periodo_real }}{% if disc.media_final %} • Média final: {{ disc.media_final }}{% endif %}</div>
+                                            {% endif %}
+                                        </div>
+                                        <span class="badge bg-success status-badge">{{ disc.status_label }}</span>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            {% else %}
+                                <div class="text-muted">Nenhuma disciplina concluída neste período.</div>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+
+                        <div class="discipline-group">
+                            <div class="section-title">{% if apenas_pendentes %}Disciplinas pendentes do período{% else %}Demais disciplinas do período{% endif %}</div>
+                            {% if periodo.disciplinas_pendentes %}
+                                <div class="discipline-list">
+                                    {% for disc in periodo.disciplinas_pendentes %}
+                                    <div class="discipline-item {% if disc.eletiva %}eletiva{% elif disc.optativa %}optativa{% elif disc.demais %}demais{% endif %}">
+                                        <div class="discipline-main">
+                                            <div class="discipline-code">{{ disc.sigla }}</div>
+                                            <p class="discipline-name">{{ disc.nome }}</p>
+                                            {% if disc.carga_horaria_label or not disc.obrigatoria %}
+                                            <div class="discipline-badges">
+                                                {% if disc.carga_horaria_label %}
+                                                <span class="badge bg-light text-dark border">{{ disc.carga_horaria_label }}</span>
+                                                {% endif %}
+                                                {% if not disc.obrigatoria and disc.tipo_disciplina %}
+                                                <span class="badge badge-soft border">{{ disc.tipo_disciplina }}</span>
+                                                {% endif %}
+                                            </div>
+                                            {% endif %}
+                                            <div class="discipline-meta">
+                                                {% if disc.periodo_real %}Último registro: {{ disc.periodo_real }}{% else %}Sem registro no histórico{% endif %}
+                                            </div>
+                                        </div>
+                                        <span class="badge bg-{{ disc.status_badge }} status-badge">{{ disc.status_label }}</span>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            {% else %}
+                                <div class="text-muted">Todas as disciplinas deste período já foram concluídas.</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% empty %}
+            <div class="col-12">
+                <div class="alert alert-light curriculo-alert">
+                    Nenhuma disciplina encontrada para os filtros selecionados.
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

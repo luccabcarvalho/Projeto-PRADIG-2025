@@ -5,11 +5,69 @@ from django.conf import settings
 from django.contrib import messages
 import os
 import time
+import unicodedata
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
 
 USER_ID = 'user1'
+
+# Atividades que representam o trancamento total de um período
+TRANCAMENTO_TOTAL = 'Trancamento Total'
+TRANCAMENTO_TOTAL_ESPECIAL = 'Trancamento Total PERÍODO ESPECIAL'
+ATIVIDADES_TRANCAMENTO_TOTAL = {TRANCAMENTO_TOTAL, TRANCAMENTO_TOTAL_ESPECIAL}
+
+# Períodos excepcionais (intervalo inclusivo): não contam como períodos integralizados
+PERIODO_EXCEPCIONAL_INICIO = (2020, '1')
+PERIODO_EXCEPCIONAL_FIM = (2022, '2')
+
+# Critérios de ordenação dos alunos na visualização: (valor, rótulo)
+ORDENACOES = [
+    ('matricula', 'Número da matrícula'),
+    ('nome', 'Nome (ordem alfabética)'),
+    ('periodos', 'Períodos integralizados (decrescente)'),
+]
+ORDENACAO_PADRAO = 'matricula'
+
+# Dimensões do heatmap (px). O gráfico não tem rótulos próprios: os nomes dos alunos e os
+# rótulos das colunas são HTML (fixos ao rolar) e se alinham ao gráfico por estas medidas.
+LARGURA_MIN_COLUNA = 52   # espaço mínimo por coluna: cabe "22/1º" (~38px na fonte 15) com folga
+ALTURA_LINHA = 36         # altura de cada aluno, no gráfico e na coluna de nomes
+ALTURA_CABECALHO = 150    # altura da faixa fixa com os rótulos inclinados das colunas
+
+
+def periodo_tuple_to_int(ano, periodo):
+    return int(ano) * 10 + int(str(periodo)[0])
+
+
+def contar_periodos_integralizados(df_historico):
+    regulares = df_historico[
+        (df_historico['PERIODO'] != 'Curso de Férias')
+        & df_historico['ANO'].astype(str).str.isnumeric()
+    ]
+    periodo_int = (
+        regulares['ANO'].astype(int) * 10
+        + regulares['PERIODO'].astype(str).str[0].astype(int)
+    )
+    regulares = regulares[~periodo_int.between(
+        periodo_tuple_to_int(*PERIODO_EXCEPCIONAL_INICIO),
+        periodo_tuple_to_int(*PERIODO_EXCEPCIONAL_FIM),
+    )]
+    tem_trancamento = regulares['NOME ATIV CURRIC'].isin(ATIVIDADES_TRANCAMENTO_TOTAL)
+    # Um período é de trancamento se qualquer um dos seus registros for um trancamento total
+    periodo_trancado = tem_trancamento.groupby(
+        [regulares['MATR ALUNO'], regulares['ANO'], regulares['PERIODO']]
+    ).any()
+    return (~periodo_trancado).groupby(level='MATR ALUNO').sum()
+
+
+def chave_alfabetica(texto):
+    texto = '' if pd.isna(texto) else str(texto)
+    sem_acentos = ''.join(
+        c for c in unicodedata.normalize('NFKD', texto) if not unicodedata.combining(c)
+    )
+    return sem_acentos.casefold()
+
 
 def prazos_de_integralizacao(request):
 
@@ -19,10 +77,27 @@ def prazos_de_integralizacao(request):
     df_alunos = pd.read_csv(alunos_path)
     df_historico = pd.read_csv(historico_path)
 
-    # --- Filtros ---
     if not request.GET:
         return redirect(f"{reverse('prazos_de_integralizacao')}?ativos=ativos")
-    
+
+    # O filtro mostra os alunos que já cursaram a quantidade digitada de períodos ou mais.
+    periodos_integralizados = contar_periodos_integralizados(df_historico)
+    filtro_integralizados = request.GET.get('periodos_integralizados', '').strip()
+    if filtro_integralizados.isdigit() and int(filtro_integralizados) > 0:
+        matr_com_periodos = periodos_integralizados[periodos_integralizados >= int(filtro_integralizados)].index
+        df_historico = df_historico[df_historico['MATR ALUNO'].isin(matr_com_periodos)]
+    else:
+        filtro_integralizados = ''
+
+    # Critério de ordenação dos alunos
+    ordenar_por = request.GET.get('ordenar_por', ORDENACAO_PADRAO)
+    if ordenar_por not in dict(ORDENACOES):
+        ordenar_por = ORDENACAO_PADRAO
+    ordenacao_options = [
+        {'value': valor, 'label': rotulo, 'selected': valor == ordenar_por}
+        for valor, rotulo in ORDENACOES
+    ]
+
     filtro_ativos = request.GET.get('ativos', 'todos')
     if filtro_ativos == 'ativos':
         alunos_ativos = df_alunos[df_alunos['FORMA EVASAO'] == 'Sem evasão']['ID PESSOA'].unique()
@@ -71,7 +146,7 @@ def prazos_de_integralizacao(request):
         ('Prazo Máximo', 2, '#9fc5e8'),
         ('Exigir plano de integralização', 2, '#f6b26b'),
         ('Prorrogação Máxima', 2, '#f9cb9c'),
-        ('Situação Irregular', 2, '#e06666'),
+        ('Situação Irregular', 4, '#e06666'),
         ('Mobilidade', 1, '#93c47d'),
         ('Períodos Excepcionais', 6, '#ffe599'),
         ('Atividades Calendário Emergencial', 2, '#ffd966'),
@@ -220,16 +295,25 @@ def prazos_de_integralizacao(request):
 
     n_periodos = sum([bloco[1] for bloco in blocos])
     matriculas = list(matriz_geral.keys())
+
+    # Ordenação dos alunos (o primeiro da lista aparece no topo do gráfico).
+    # Em caso de empate, desempata pela matrícula.
+    nome_por_matr = {}
+    for aluno in alunos_dict.values():
+        nome_por_matr.setdefault(aluno['MATR ALUNO'], aluno['NOME PESSOA'])
+    if ordenar_por == 'nome':
+        matriculas.sort(key=lambda m: (chave_alfabetica(nome_por_matr.get(m, '')), m))
+    elif ordenar_por == 'periodos':
+        matriculas.sort(key=lambda m: (-periodos_integralizados.get(m, 0), m))
+    else:  # 'matricula'
+        matriculas.sort()
+
     matriz_integralizacao = []
     tooltips_integralizacao = []
 
     # Definição dos períodos excepcionais
-    periodo_excepcional_inicio = (2020, '1')
-    periodo_excepcional_fim = (2022, '2')
-    def periodo_tuple_to_int(ano, periodo):
-        return int(ano) * 10 + int(str(periodo)[0])
-    periodo_excepcional_inicio_int = periodo_tuple_to_int(*periodo_excepcional_inicio)
-    periodo_excepcional_fim_int = periodo_tuple_to_int(*periodo_excepcional_fim)
+    periodo_excepcional_inicio_int = periodo_tuple_to_int(*PERIODO_EXCEPCIONAL_INICIO)
+    periodo_excepcional_fim_int = periodo_tuple_to_int(*PERIODO_EXCEPCIONAL_FIM)
 
     n_excepcionais = [b[1] for b in blocos if b[0] == 'Períodos Excepcionais'][0]
     idx_excepcionais = sum([b[1] for b in blocos if blocos.index(b) < [i for i, bl in enumerate(blocos) if bl[0] == 'Períodos Excepcionais'][0]])
@@ -270,7 +354,7 @@ def prazos_de_integralizacao(request):
                 tooltip = "<br>".join(disciplinas_tooltip)
             # Trancamento total (regular)
             nomes_ativ = [disc['nome'] for disc in todas_disciplinas]
-            if "Trancamento Total" in nomes_ativ:
+            if TRANCAMENTO_TOTAL in nomes_ativ:
                 if regulares_tranc_count < [b[1] for b in blocos if b[0] == 'Trancamentos Totais (regulares)'][0]:
                     linha[regulares_tranc_idx + regulares_tranc_count] = formatar_periodo(ano, per)
                     linha_tooltip[regulares_tranc_idx + regulares_tranc_count] = tooltip
@@ -280,7 +364,7 @@ def prazos_de_integralizacao(request):
                     excedentes_tooltip.append(tooltip)
                 continue
             # Trancamento total (especial)
-            if "Trancamento Total PERÍODO ESPECIAL" in nomes_ativ:
+            if TRANCAMENTO_TOTAL_ESPECIAL in nomes_ativ:
                 if especiais_tranc_count < [b[1] for b in blocos if b[0] == 'Trancamentos Totais (especiais)'][0]:
                     linha[especiais_tranc_idx + especiais_tranc_count] = formatar_periodo(ano, per)
                     linha_tooltip[especiais_tranc_idx + especiais_tranc_count] = tooltip
@@ -323,15 +407,27 @@ def prazos_de_integralizacao(request):
         colunas += [""] * (tam - 1) + [nome]
         cores += [cor] * tam
 
-    nomes = [
-        next((alunos_dict[idx]['NOME PESSOA'] for idx in alunos_dict if alunos_dict[idx]['MATR ALUNO'] == matr), '')
-        for matr in matriculas
-    ]
+    nomes = [nome_por_matr.get(matr, '') for matr in matriculas]
+
+    # Rótulos das linhas (nomes dos alunos): viram HTML fixo à esquerda, não vão no gráfico.
+    rotulos_linhas = [f"{matr} - {nome}" for matr, nome in zip(matriculas, nomes)]
+    n_linhas = max(len(matriculas), 1)  # evita gráfico de altura 0 quando o filtro não retorna alunos
+
+    # Rótulos das colunas: um por bloco, ancorado no centro da última coluna do bloco
+    # (posição em % da largura do gráfico, já como texto para não sofrer formatação de localidade).
+    rotulos_colunas = []
+    ultima_coluna = -1
+    for nome, tam, _ in blocos:
+        ultima_coluna += tam
+        rotulos_colunas.append({
+            'texto': nome,
+            'esquerda': f"{(ultima_coluna + 0.5) / n_periodos * 100:.4f}%",
+        })
 
     fig = go.Figure(data=go.Heatmap(
         z=[[i for i in range(n_periodos)] for _ in range(len(matriculas))],
         x=[f'{colunas[i]} {i+1}' for i in range(n_periodos)],
-        y=[f"{matriculas[i]} - {nomes[i]}" for i in range(len(matriculas))],
+        y=rotulos_linhas,
         text=matriz_integralizacao,
         hovertext=tooltips_integralizacao,
         hoverinfo='text',
@@ -354,30 +450,25 @@ def prazos_de_integralizacao(request):
         textfont=dict(size=15, color='black'),
     )
 
+    # Sem eixos nem margens: a área do gráfico ocupa a div inteira, então cada linha tem
+    # exatamente ALTURA_LINHA px e cada coluna 1/n_periodos da largura. É isso que alinha
+    # os rótulos em HTML. A rolagem vertical é a do quadro (roda do mouse), não o "pan".
     fig.update_layout(
         font=dict(size=18),
-        xaxis=dict(
-            tickmode='array',
-            tickvals=list(range(n_periodos)),
-            ticktext=[f'{colunas[i]}' for i in range(n_periodos)],
-            tickangle=20,
-            side='top',
-            tickfont=dict(size=18),
-            fixedrange=True
-        ),
+        xaxis=dict(visible=False, fixedrange=True),
         yaxis=dict(
-            automargin=True,
-            tickfont=dict(size=16),
-            range=[0, 10], 
+            visible=False,
+            fixedrange=True,
+            # Range invertido: o 1º aluno da ordenação fica no topo
+            range=[n_linhas - 0.5, -0.5],
         ),
-        autosize=False,
-        width=2200,
-        height=850,
-        margin=dict(l=10, r=10, t=60, b=10),
-        dragmode="pan"
+        autosize=True,
+        height=n_linhas * ALTURA_LINHA,
+        margin=dict(l=0, r=0, t=0, b=0, pad=0),
+        dragmode=False
     )
 
-    plot_div = fig.to_html(full_html=False)
+    plot_div = fig.to_html(full_html=False, config={'responsive': True, 'displayModeBar': False})
     filtros_options = [
         {'name': 'ativos', 'label': 'Alunos ativos', 'selected': filtro_ativos == 'ativos'},
     ]
@@ -385,4 +476,11 @@ def prazos_de_integralizacao(request):
         'plot_div': plot_div,
         'filtros_options': filtros_options,
         'periodos_options': periodos_options,
+        'filtro_integralizados': filtro_integralizados,
+        'ordenacao_options': ordenacao_options,
+        'rotulos_linhas': rotulos_linhas,
+        'rotulos_colunas': rotulos_colunas,
+        'altura_linha_css': f'{ALTURA_LINHA}px',
+        'altura_cabecalho_css': f'{ALTURA_CABECALHO}px',
+        'largura_min_plot_css': f'{n_periodos * LARGURA_MIN_COLUNA}px',
     })

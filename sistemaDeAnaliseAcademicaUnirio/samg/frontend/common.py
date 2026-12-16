@@ -67,7 +67,7 @@ def obterProximaVersao(versao_atual):
     if indice_atual + 1 < len(versoes):
         return versoes[indice_atual + 1], True
     else:
-        return None, True  # Versão atual encontrada, mas é a última
+        return None, True  # versão atual encontrada (sem próxima versão)
 
 
 STATUS_CONCLUIDAS = {

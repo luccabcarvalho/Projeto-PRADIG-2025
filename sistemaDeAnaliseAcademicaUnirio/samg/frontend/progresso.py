@@ -3,6 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
 
 from samg.frontend.common import (
+    STATUS_CONCLUIDAS,
     geraListaAlunos,
     extractName,
     extractSigla,
@@ -187,7 +188,7 @@ def progresso(request):
     ).fillna(0).sum()
 
     historico_aprovado = historico_aluno[
-        historico_aluno['DESCR SITUACAO'].astype(str).str.strip() == 'APV- Aprovado'
+        historico_aluno['DESCR SITUACAO'].astype(str).str.strip().isin(STATUS_CONCLUIDAS)
     ].copy()
     historico_carga_cursada = pd.to_numeric(
         historico_aprovado.drop_duplicates(subset=['COD ATIV CURRIC'], keep='last')['TOTAL CARGA HORARIA'],
@@ -255,8 +256,8 @@ def progresso(request):
         concluidas = int(sum(1 for disciplina in disciplinas_periodo if disciplina['concluida']))
         pendentes = int(len(disciplinas_periodo) - concluidas)
         carga_total = int(sum((d['carga_horaria'] or 0) for d in disciplinas_periodo))
-        carga_cursada = int(sum((d['carga_horaria'] or 0) for d in disciplinas_periodo if d['status_raw'] == 'APV- Aprovado'))
         carga_concluida = int(sum((d['carga_horaria'] or 0) for d in disciplinas_periodo if d['concluida']))
+        carga_cursada = carga_concluida
         percentual = round((carga_cursada / carga_total) * 100, 1) if carga_total else 0
 
         curriculo_grade.append({
@@ -341,16 +342,12 @@ def progresso(request):
         total_concluidas_tipos = len(concluidas_tipos)
 
         carga_total_tipos = int(round(sum((d['carga_horaria'] or 0) for d in disciplinas_tipos)))
-        carga_cursada_tipos = int(round(sum(
-            (d['carga_horaria'] or 0)
-            for d in disciplinas_tipos
-            if d['status_raw'] == 'APV- Aprovado'
-        )))
         carga_concluida_tipos = int(round(sum(
             (d['carga_horaria'] or 0)
             for d in disciplinas_tipos
             if d['concluida']
         )))
+        carga_cursada_tipos = carga_concluida_tipos
         carga_pendente_filtrada = int(round(sum(
             (d['carga_horaria'] or 0)
             for d in pendentes_filtradas

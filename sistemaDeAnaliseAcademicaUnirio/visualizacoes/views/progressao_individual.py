@@ -11,10 +11,12 @@ def progressao_individual(request):
     alunos_path = os.path.join(USER_DIR, 'alunosPorCurso.csv')
     historico_path = os.path.join(USER_DIR, 'historicoEscolar.csv')
     curriculos_path = os.path.join(USER_DIR, 'curriculos-bsi.csv')
+    equivalencia_path = os.path.join(USER_DIR, 'relacaoEquivalenciaDisciplinas.csv')
 
     df_historico = pd.read_csv(historico_path)
     df_alunos = pd.read_csv(alunos_path)
     df_curriculos = pd.read_csv(curriculos_path, sep=';')
+    df_equivalencia = pd.read_csv(equivalencia_path, sep=';', encoding='latin-1')
 
     df_historico['PERIODO_NUM'] = df_historico['PERIODO'].str.extract(r'(\d)')[0].astype(float)
     df_historico = df_historico.sort_values(['MATR ALUNO', 'COD ATIV CURRIC', 'ANO', 'PERIODO_NUM'])
@@ -54,6 +56,22 @@ def progressao_individual(request):
         dados_aluno['CARGA'].astype(str) + 'h)'
     )
 
+    num_versao = dados_aluno.sort_values(['ANO', 'PERIODO_NUM'])['NUM VERSAO'].iloc[-1]
+
+    codigos_curriculo = set(
+        df_curriculos.loc[df_curriculos['NUM VERSAO'] == num_versao, 'COD DISCIPLINA'].str.strip()
+    )
+    equiv_versao = df_equivalencia[df_equivalencia['NUM_VERSAO'] == num_versao]
+    for coluna in ['NOME_DISCIPLINA', 'NOME_DISC_EQUIV']:
+        codigos_curriculo.update(equiv_versao[coluna].str.extract(r'^\s*([A-Z]{3}\d{4})')[0].dropna())
+
+    codigos_eletivas = set(
+        df_curriculos.loc[df_curriculos['TIPO DISCIPLINA'] == 'Eletiva', 'COD DISCIPLINA'].str.strip()
+    )
+    dados_aluno['FORA_CURRICULO'] = ~dados_aluno['COD ATIV CURRIC'].str.strip().isin(
+        codigos_curriculo - codigos_eletivas
+    )
+
     def ordenar_periodo(periodo):
         ano, per = periodo.split(' - ')
         return int(ano) * 10 + (1 if '1' in per else 2)
@@ -81,6 +99,15 @@ def progressao_individual(request):
         'ADI - Dispensa com nota': '#228B22',
         'DIS - Dispensa sem nota': '#32CD32',
     }
+    status_fora_curriculo = {
+        'APV - Aprovado': '#000064',
+        'APV- Aprovado': '#000064',
+        'APV - Aprovado sem nota': '#3232CD',
+        'ADI - Aproveitamento': '#007CFC',
+        'ADI - Aproveitamento de créditos da disciplina': '#2FADFF',
+        'ADI - Dispensa com nota': '#22228B',
+        'DIS - Dispensa sem nota': '#3232CD',
+    }
     status_reprovados = {
         'REP - Reprovado por nota/conceito': '#8B0000',
         'REF - Reprovado por falta': '#CD5C5C',
@@ -89,8 +116,11 @@ def progressao_individual(request):
     }
     cores_status = {**status_aprovados, **status_reprovados}
 
+    dados_curriculo = dados_aluno[~dados_aluno['FORA_CURRICULO']]
+    dados_fora = dados_aluno[dados_aluno['FORA_CURRICULO']]
+
     carga_aprovada_acumulada = (
-        dados_aluno[dados_aluno['STATUS'].isin(status_aprovados.keys())]
+        dados_curriculo[dados_curriculo['STATUS'].isin(status_aprovados.keys())]
         .groupby('ANO_PERIODO')['CARGA']
         .sum()
         .reindex(periodos, fill_value=0)
@@ -99,32 +129,10 @@ def progressao_individual(request):
     )
 
     barras = []
-    base_eixo = 0
-    for status, cor in status_reprovados.items():
-        dados_status = dados_aluno[dados_aluno['STATUS'] == status]
-        if dados_status.empty:
-            continue
-        y = dados_status.groupby('ANO_PERIODO')['CARGA'].sum().reindex(periodos, fill_value=0)
-        base_eixo = min(base_eixo, (carga_aprovada_acumulada - y).min())
-        hover = dados_status.groupby('ANO_PERIODO').apply(
-            lambda grupo: "<br>".join(
-                f"{linha['DISCIPLINA']}<br>Status: {linha['STATUS']}" for _, linha in grupo.iterrows()
-            )
-        ).reindex(periodos, fill_value="Nenhuma disciplina").tolist()
-        barra = go.Bar(
-            x=periodos,
-            y=y,
-            base=(carga_aprovada_acumulada - y).tolist(),
-            name=status,
-            marker_color=cor,
-            hoverinfo='text',
-            hovertext=hover
-        )
-        barras.append(barra)
 
     base_aprovada = carga_aprovada_acumulada.copy()
     for status, cor in status_aprovados.items():
-        dados_status = dados_aluno[dados_aluno['STATUS'] == status]
+        dados_status = dados_curriculo[dados_curriculo['STATUS'] == status]
         if dados_status.empty:
             continue
         y = dados_status.groupby('ANO_PERIODO')['CARGA'].sum().reindex(periodos, fill_value=0)
@@ -145,6 +153,52 @@ def progressao_individual(request):
         barras.append(barra)
         base_aprovada += y
 
+    base_fora = base_aprovada.copy()
+    for status, cor in status_fora_curriculo.items():
+        dados_status = dados_fora[dados_fora['STATUS'] == status]
+        if dados_status.empty:
+            continue
+        y = dados_status.groupby('ANO_PERIODO')['CARGA'].sum().reindex(periodos, fill_value=0)
+        hover = dados_status.groupby('ANO_PERIODO').apply(
+            lambda grupo: "<br>".join(
+                f"{linha['DISCIPLINA']}<br>Status: {linha['STATUS']}" for _, linha in grupo.iterrows()
+            )
+        ).reindex(periodos, fill_value="Nenhuma disciplina").tolist()
+        barra = go.Bar(
+            x=periodos,
+            y=y,
+            base=base_fora.tolist(),
+            name=f"{status} (eletiva/fora do currículo)",
+            marker_color=cor,
+            hoverinfo='text',
+            hovertext=hover
+        )
+        barras.append(barra)
+        base_fora += y
+
+    base_reprovada = base_fora.copy()
+    for status, cor in status_reprovados.items():
+        dados_status = dados_aluno[dados_aluno['STATUS'] == status]
+        if dados_status.empty:
+            continue
+        y = dados_status.groupby('ANO_PERIODO')['CARGA'].sum().reindex(periodos, fill_value=0)
+        hover = dados_status.groupby('ANO_PERIODO').apply(
+            lambda grupo: "<br>".join(
+                f"{linha['DISCIPLINA']}<br>Status: {linha['STATUS']}" for _, linha in grupo.iterrows()
+            )
+        ).reindex(periodos, fill_value="Nenhuma disciplina").tolist()
+        barra = go.Bar(
+            x=periodos,
+            y=y,
+            base=base_reprovada.tolist(),
+            name=status,
+            marker_color=cor,
+            hoverinfo='text',
+            hovertext=hover
+        )
+        barras.append(barra)
+        base_reprovada += y
+
     if not barras:
         alunos_options = [
             {'id': str(matr_aluno), 'label': f"{matr_aluno} - {nome_pessoa}"}
@@ -158,7 +212,6 @@ def progressao_individual(request):
             'mensagem': mensagem,
         })
 
-    num_versao = dados_aluno.sort_values(['ANO', 'PERIODO_NUM'])['NUM VERSAO'].iloc[-1]
     carga_curriculo = df_curriculos.loc[df_curriculos['NUM VERSAO'] == num_versao, 'CH TOTAL CURSO'].dropna()
     carga_referencia = int(carga_curriculo.iloc[0]) if not carga_curriculo.empty else None
     if carga_referencia is not None:
@@ -183,8 +236,8 @@ def progressao_individual(request):
         width=1800
     )
     if carga_referencia is not None:
-        topo_eixo = max(carga_referencia, base_aprovada.max())
-        fig.update_yaxes(range=[base_eixo, topo_eixo])
+        topo_eixo = max(carga_referencia, base_reprovada.max()) * 1.1
+        fig.update_yaxes(range=[0, topo_eixo])
 
     alunos_options = [
         {'id': str(matr_aluno), 'label': f"{matr_aluno} - {nome_pessoa}"}
@@ -195,5 +248,5 @@ def progressao_individual(request):
     return render(request, 'progressao_individual.html', {
         'plot_div': plot_div,
         'alunos_options': alunos_options,
-        'selected_id': str(matr_aluno), 
+        'selected_id': str(matr_aluno),
     })
